@@ -1,0 +1,48 @@
+CALORIAPPS · Cómo ponerla en el celular
+=======================================
+
+Esta carpeta es la app completa. Hay que subirla una sola vez a un sitio
+gratis para que tenga una dirección web (https), y después cada uno la agrega
+a la pantalla de inicio de su celular.
+
+1) SUBIRLA A INTERNET (una sola vez, gratis, unos 5 minutos)
+   Opción fácil: Netlify
+   a. Descomprimí el .zip en tu computadora. Te queda la carpeta "caloriapps".
+   b. Entrá a https://app.netlify.com/drop y creá una cuenta gratis
+      (podés entrar con Google).
+   c. Arrastrá la carpeta "caloriapps" entera a la página.
+   d. Netlify te da una dirección del estilo https://algo-raro.netlify.app
+      En "Site configuration" → "Change site name" podés ponerle, por ejemplo,
+      caloriapps-lucas → https://caloriapps-lucas.netlify.app
+
+   (También sirve GitHub Pages o Cloudflare Pages: cualquier hosting de
+   archivos estáticos con https.)
+
+2) AGREGARLA AL INICIO
+   Android (Chrome): abrí la dirección → menú ⋮ → "Instalar app" o
+      "Agregar a la pantalla principal".
+   iPhone (Safari): abrí la dirección → botón Compartir (cuadrado con
+      flecha) → "Agregar a inicio". Tiene que ser desde Safari.
+   Se abre a pantalla completa, con su ícono, como una app normal.
+
+3) ACTIVAR EL ANÁLISIS DE FOTOS (opcional, gratis)
+   a. Entrá a https://aistudio.google.com/apikey con tu cuenta de Google.
+   b. Tocá "Create API key" y copiá la clave (empieza con "AIza").
+   c. En Caloriapps: Perfil → Inteligencia artificial → pegala →
+      "Guardar y probar".
+   Cada uno usa su propia clave en su celular. El plan gratis de Google tiene
+   un límite diario de usos y Google puede usar lo que le mandás para mejorar
+   sus productos. Si se termina el cupo, la app te pasa a carga manual.
+   No compartas la clave con nadie: queda guardada solo en tu teléfono.
+
+DATOS
+   - Todo se guarda en el propio celular. No hay cuentas ni servidores.
+   - Las fotos no se guardan: se mandan a analizar y se descartan.
+   - El detalle de cada comida queda solo durante el día; después queda el
+     total diario. Los meses anteriores al pasado quedan como un resumen.
+   - Si borrás los datos del navegador o desinstalás la app, se pierden.
+     Usá Perfil → "Descargar respaldo" de vez en cuando.
+
+ACTUALIZAR LA APP
+   Si después cambiamos algo, volvé a arrastrar la carpeta nueva al mismo
+   sitio de Netlify (en "Deploys"). Los datos de cada celular no se tocan.
