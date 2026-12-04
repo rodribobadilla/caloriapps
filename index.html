@@ -214,19 +214,37 @@ const GOALS=[[-750,'Bajar rápido (−750 kcal/día)'],[-500,'Bajar peso (−500
 let db=null,uid=null,mode='local',sample=null,imgOK=false;
 const AIK='caloriapps_ai';
 let aiCfg=(()=>{try{return JSON.parse(localStorage.getItem(AIK))||{}}catch{return {}}})();
-aiCfg={key:aiCfg.key||'',main:aiCfg.main||'gemini-flash-latest',lite:aiCfg.lite||'gemini-flash-lite-latest'};
+const DEF_MAIN='gemini-2.5-flash',DEF_LITE='gemini-2.5-flash-lite',OLD=['gemini-flash-latest','gemini-flash-lite-latest'];
+aiCfg={key:aiCfg.key||'',main:(!aiCfg.main||OLD.includes(aiCfg.main))?DEF_MAIN:aiCfg.main,lite:(!aiCfg.lite||OLD.includes(aiCfg.lite))?DEF_LITE:aiCfg.lite};
+const FALLBACK=['gemini-2.5-flash','gemini-2.5-flash-lite','gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-flash-latest','gemini-flash-lite-latest'];
 const blobB64=b=>new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=ko;r.readAsDataURL(b)});
 function gemini(cfg){
   const call=async(prompt,o={})=>{
-    const model=o.modelTier==='quick'?cfg.lite:cfg.main,parts=[{text:prompt}];
+    const parts=[{text:prompt}];
     if(o.images?.length){const b=o.images[0];parts.push({inline_data:{mime_type:b.type||'image/jpeg',data:await blobB64(b)}})}
-    let res;
-    try{res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',signal:o.signal,headers:{'Content-Type':'application/json','x-goog-api-key':cfg.key},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:0.2,responseMimeType:'application/json'}})})}
-    catch(e){throw {code:e?.name==='AbortError'?'cancelled':'upstream_error'}}
-    if(!res.ok){const st=res.status,tx=await res.text().catch(()=>'');throw {code:st===429?'rate_limited':st===404?'bad_model':(st===401||st===403||/API key/i.test(tx))?'bad_key':'upstream_error',message:tx}}
-    const j=await res.json();o.onText?.({text:'…',delta:'…'});
-    const t=(j?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
-    if(!t)throw {code:'refused'};return t;
+    const body=JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:0.2,responseMimeType:'application/json'}});
+    const first=o.modelTier==='quick'?cfg.lite:cfg.main,models=[...new Set([first,...FALLBACK])];
+    let last=null,saw429=false;
+    for(const model of models){
+      for(let attempt=0;attempt<2;attempt++){
+        let res;
+        try{res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',signal:o.signal,headers:{'Content-Type':'application/json','x-goog-api-key':cfg.key},body})}
+        catch(e){if(e?.name==='AbortError')throw {code:'cancelled'};throw {code:'network',message:'Sin conexión con Google ('+(e?.message||'red')+')'}}
+        if(res.ok){
+          const j=await res.json().catch(()=>null);o.onText?.({text:'…',delta:'…'});
+          const t=(j?.candidates?.[0]?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');
+          if(t){o.onModel?.(model);return t}
+          last={status:200,msg:'respuesta vacía ('+(j?.candidates?.[0]?.finishReason||j?.promptFeedback?.blockReason||'sin texto')+')',model};break;
+        }
+        const tx=await res.text().catch(()=>'');let msg=tx;try{msg=JSON.parse(tx)?.error?.message||tx}catch{}
+        last={status:res.status,msg:String(msg).slice(0,160),model};
+        if(res.status===401||res.status===403||(res.status===400&&/API key|API_KEY/i.test(tx)))throw {code:'bad_key',message:last.msg};
+        if(res.status===429){saw429=true;break}
+        if(res.status>=500&&attempt===0){await new Promise(r=>setTimeout(r,1200));continue}
+        break;
+      }
+    }
+    throw {code:saw429&&last?.status===429?'rate_limited':'upstream_error',message:last?`${last.model}: ${last.status} ${last.msg}`:'error'};
   };
   const f=async(p,o)=>({text:await call(p,o)});
   f.json=async(p,o)=>{const t=await call(p,o);try{return JSON.parse(t)}catch{const a=t.indexOf('{'),b=t.lastIndexOf('}');try{return JSON.parse(t.slice(a,b+1))}catch{throw {code:'invalid_json'}}}};
@@ -303,7 +321,7 @@ async function compact(p){
 }
 
 /* ---------- UI general ---------- */
-let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',3600)}
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',Math.max(3600,m.length*75))}
 function renderChips(){
   $('#chips').innerHTML=app.profiles.map(p=>`<button class="chip ${p.id===app.active?'on':''}" data-act="prof" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')+`<button class="chip" data-act="newprof" aria-label="Nuevo perfil">+ Perfil</button>`;
 }
@@ -435,7 +453,7 @@ async function analyze(){
     if(e.code==='cancelled')return;
     if(e.code==='rate_limited'||e.code==='not_granted'||e.code==='sampling_disabled'){toast(e.code==='rate_limited'?'Se terminó el cupo gratis de la IA por ahora: cargalo a mano.':'La IA no está disponible: cargalo a mano.');scanTab='manual';renderScan();return}
     const m={image_rejected:'No pude leer esa imagen. Probá con otra foto.',invalid_json:'La respuesta vino incompleta. Tocá Analizar de nuevo.',refused:'No pude analizar eso. Probá con otra foto.',bad_key:'La clave de IA no es válida. Revisala en Perfil.',bad_model:'Ese modelo de IA no existe. Revisalo en Perfil.'};
-    toast(m[e.code]||'Falló el análisis. Probá de nuevo o cargalo a mano.');
+    toast(m[e.code]||('Falló el análisis'+(e.message?': '+e.message:'')+'. Probá de nuevo o cargalo a mano.'));
   }finally{v?.classList.remove('busy');if(btn.isConnected)btn.disabled=false}
 }
 const scaled=i=>{const v={};for(const k of BASE){const x=i.v0[k]*i.g/i.g0;v[k]=k==='kcal'?Math.round(x):r1(x)}return v};
@@ -583,12 +601,12 @@ document.addEventListener('click',async e=>{
   else if(a==='rmItem'){draft.items.splice(+b.dataset.i,1);renderDraft()}
   else if(a==='saveMeal')saveMeal();
   else if(a==='saveAI'){
-    aiCfg={key:$('#aiKey').value.trim(),main:$('#aiMain').value.trim()||'gemini-flash-latest',lite:$('#aiLite').value.trim()||'gemini-flash-lite-latest'};
+    aiCfg={key:$('#aiKey').value.trim(),main:$('#aiMain').value.trim()||DEF_MAIN,lite:$('#aiLite').value.trim()||DEF_LITE};
     try{localStorage.setItem(AIK,JSON.stringify(aiCfg))}catch{}setAI();
     if(!sample){renderPerfil();return toast('Pegá la clave primero')}
     b.disabled=true;b.textContent='Probando…';
     try{await sample('Respondé solo con JSON: {"ok":true}',{modelTier:'quick'});toast('¡IA activa! Ya podés analizar fotos.')}
-    catch(e){toast(e.code==='bad_key'?'La clave no es válida.':e.code==='bad_model'?'El modelo no existe: revisalo en “Modelos”.':e.code==='rate_limited'?'La clave anda, pero llegaste al límite por ahora.':'No pude conectar. Revisá internet y la clave.')}
+    catch(e){toast(e.code==='bad_key'?'La clave no es válida.':e.code==='bad_model'?'El modelo no existe: revisalo en “Modelos”.':e.code==='rate_limited'?'La clave anda, pero llegaste al límite por ahora.':'No funcionó: '+(e.message||'revisá internet y la clave'))}
     renderPerfil();
   }
   else if(a==='clearAI'){aiCfg.key='';try{localStorage.setItem(AIK,JSON.stringify(aiCfg))}catch{}setAI();renderPerfil();toast('Clave quitada')}
